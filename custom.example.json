@@ -1,0 +1,11 @@
+{
+  "Media": [
+    { "label": "Example: YouTube Music", "cmd": "xdg-open https://music.youtube.com" }
+  ],
+  "Shortcuts": [
+    { "label": "Terminal", "cmd": "xdg-terminal-exec" },
+    { "label": "Websites", "children": [
+        { "label": "Example", "cmd": "xdg-open https://example.org" }
+    ] }
+  ]
+}
