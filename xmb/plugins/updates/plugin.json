@@ -1,0 +1,34 @@
+{
+  "api": 1,
+  "name": "updates",
+  "title": "Menu updates",
+  "version": "1.0.0",
+  "enabledByDefault": true,
+  "runs": "container",
+  "category": {
+    "name": "Settings"
+  },
+  "requires": {
+    "commands": [
+      "curl",
+      "tar",
+      "sha256sum"
+    ]
+  },
+  "provider": {
+    "command": [
+      "sh",
+      "-c",
+      "exec sh \"$XMB_CORE/update.sh\" provider"
+    ],
+    "interval": 3,
+    "timeout": 10
+  },
+  "settings": {
+    "check": {
+      "type": "bool",
+      "label": "Check for updates automatically (about every 6 hours)",
+      "default": "true"
+    }
+  }
+}

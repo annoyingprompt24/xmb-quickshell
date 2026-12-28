@@ -101,6 +101,7 @@ if [ -e "$dest" ]; then
 fi
 mkdir -p "$dest" "$cfg/xmb"
 cp -r "$here"/xmb/* "$dest"/
+[ -f "$here/VERSION" ] && cp "$here/VERSION" "$dest/VERSION"
 find "$dest" \( -name "*.sh" -o -name "*.py" \) -exec chmod +x {} +
 [ -f "$dest/xmb-viz" ] && chmod +x "$dest/xmb-viz"
 # no prebuilt helper shipped: build the native visualizer if there's a compiler, else the Python one is used

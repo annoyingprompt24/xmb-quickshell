@@ -7,7 +7,8 @@ cleanup() { [ -n "$QP" ] && { kill "$QP" 2>/dev/null; sleep 0.3; kill -9 "$QP" 2
 trap cleanup EXIT
 
 mkdir -p "$T/quickshell" "$T/xmb/settings" "$T/xmb/plugins/my-test" "$T/xmb/plugins/broken" "$T/xmb/plugins/future"
-cp -r "$ROOT/xmb" "$T/quickshell/xmb"
+cp -r "$ROOT/xmb" "$T/quickshell/xmb"; cp "$ROOT/VERSION" "$T/quickshell/xmb/VERSION"
+export XDG_CACHE_HOME=$T/cache XMB_UPDATE_URL=http://127.0.0.1:1/none   # never touch the network
 start_mock "$T/mock.log"
 echo "HOST=http://127.0.0.1:$MOCK_PORT" > "$T/xmb/settings/ai-ollama.env"
 cat > "$T/xmb/plugins/my-test/plugin.json" <<'J'
@@ -56,6 +57,9 @@ echo "bad plugins"
 sed 's/\x1b\[[0-9;]*m//g' "$T/qs.log" | grep -q 'xmb plugin broken: manifest is not valid JSON' && ok "invalid manifest skipped with a reason" || bad "invalid manifest logged"
 sed 's/\x1b\[[0-9;]*m//g' "$T/qs.log" | grep -q 'xmb plugin future: needs plugin API 99' && ok "unsupported api skipped with a reason" || bad "api mismatch logged"
 [ "$(sed 's/\x1b\[[0-9;]*m//g' "$T/qs.log" | grep -c 'xmb plugin broken')" = 1 ] && ok "each problem is logged once, not on every rescan" || bad "log noise"
+
+echo "Settings > Updates"
+ipc focusCategory "$(ipc categoryIndex Settings)" >/dev/null; has "$(ipc itemLabels)" Updates && ok "the Updates entry is in Settings" || bad "Updates entry in Settings"
 
 echo "Settings > Plugins"
 S=$(ipc categoryIndex Settings); ipc focusCategory "$S" >/dev/null; L=$(ipc itemLabels)

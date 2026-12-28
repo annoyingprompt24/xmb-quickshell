@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fake Quickshell for the updater tests. State lives in $FAKE_QS/running. It "fails to start" when the config's
+# shell.qml contains the word BROKEN.
+st=${FAKE_QS:?}
+case "$1 $2" in
+  "kill -c") rm -f "$st/running"; exit 0 ;;
+  "-c xmb")
+    case "$3" in
+      ipc) [ -f "$st/running" ] && { echo false; exit 0; } || exit 1 ;;
+      "") grep -q BROKEN "$XMB_CORE/shell.qml" && exit 1; echo started >> "$st/starts"; : > "$st/running"; exec sleep 30 ;;
+    esac ;;
+esac
+exit 1
