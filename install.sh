@@ -3,6 +3,7 @@
 #   ./install.sh              install (backs up an existing copy)
 #   ./install.sh --check      only report what's installed / missing
 #   ./install.sh --uninstall  remove it (your ~/.config/xmb/custom.json is kept)
+#   ./install.sh --files-only copy the files only (used by deck-install.sh; no dependency check)
 set -e
 
 cfg=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -84,11 +85,13 @@ case "${1:-}" in
         rm -rf "$dest"
         echo "Removed $dest. Your custom entries in ${cfg}/xmb/ were left alone."
         exit 0 ;;
+    --files-only) files_only=1 ;;
     "") ;;
-    *) echo "Usage: $0 [--check|--uninstall]" >&2; exit 1 ;;
+    *) echo "Usage: $0 [--check|--uninstall|--files-only]" >&2; exit 1 ;;
 esac
 
-check
+problems=0
+[ -n "${files_only:-}" ] || check
 
 [ -f "$here/xmb/shell.qml" ] || { echo "Run this from the extracted folder (xmb/shell.qml not found)." >&2; exit 1; }
 if [ -e "$dest" ]; then
@@ -99,9 +102,15 @@ fi
 mkdir -p "$dest" "$cfg/xmb"
 cp "$here"/xmb/* "$dest"/
 chmod +x "$dest/detect.sh" "$dest/games.sh" "$dest/viz.py"
+[ -f "$dest/xmb-viz" ] && chmod +x "$dest/xmb-viz"
+# no prebuilt helper shipped: build the native visualizer if there's a compiler, else the Python one is used
+if [ ! -f "$dest/xmb-viz" ] && [ -f "$here/src/viz.c" ] && have cc; then
+    cc -O2 -o "$dest/xmb-viz" "$here/src/viz.c" -lm 2>/dev/null && echo "Built native visualizer helper" || rm -f "$dest/xmb-viz"
+fi
 [ -e "$cfg/xmb/custom.json" ] || echo '{}' > "$cfg/xmb/custom.json"
 echo
 echo "Installed to $dest"
+[ -n "${files_only:-}" ] && exit 0
 [ "$problems" = 0 ] || echo "Fix the [missing] items above before starting it."
 keybind_help
 if have qs && [ -n "$WAYLAND_DISPLAY" ]; then

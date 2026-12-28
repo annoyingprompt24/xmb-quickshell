@@ -3,10 +3,32 @@
 A PlayStation-style crossbar menu (Apps, Games, Files, Media with a now-playing card and audio-reactive
 waves, Settings, Power) drawn with [Quickshell](https://quickshell.org).
 
-## Install
+## Steam Deck
+
+In **Desktop Mode**, open a terminal and run:
 
 ```sh
-tar xzf xmb-portable-*.tar.gz && cd xmb-portable
+tar xzf xmb-quickshell-*.tar.gz && cd xmb-quickshell
+./deck-install.sh
+```
+
+That's all. It creates an Arch Linux container with Distrobox (included in SteamOS 3.5+), installs Quickshell and the
+font inside it, installs the menu, and starts it. Nothing on the read-only system partition is touched, and no root
+password is needed. The menu starts automatically at login and launches apps and games on the host.
+
+Open it with `xmb-menu toggle`. To get a key for it, either re-run with `./deck-install.sh --bind-super-x`
+(takes effect after you log out and in), or add one in *System Settings > Shortcuts > Add New > Command or Script*.
+
+Requirements: SteamOS 3.5 or newer (for Distrobox and Podman), an internet connection for the first install
+(about 150 MB), and a Wayland Desktop Mode session. Newer SteamOS versions use Wayland by default.
+It does not work in Game Mode, which can't host overlay windows like this.
+
+Remove it with `./deck-install.sh --uninstall` (add `--remove-container` to delete the container too).
+
+## Other Linux desktops
+
+```sh
+tar xzf xmb-quickshell-*.tar.gz && cd xmb-quickshell
 ./install.sh --check     # see what's missing
 ./install.sh             # copies to ~/.config/quickshell/xmb (backs up an existing copy)
 ```
@@ -17,6 +39,8 @@ Then start it with your session and bind a key (the installer prints examples fo
 autostart:  qs -c xmb
 toggle:     qs -c xmb ipc call xmb toggle
 ```
+
+Other IPC calls: `reveal`, `hide`, `isOpen`, `goto <n>`. (`show` exists but the `qs` CLI intercepts that word, so use `reveal`.)
 
 Keys inside the menu: arrows / WASD / hjkl to move, Enter to open, Esc or Backspace to go back,
 P / N / B for play-pause / next / previous, Delete twice to close the selected window (Hyprland).
@@ -29,7 +53,8 @@ P / N / B for play-pause / next / previous, Delete twice to close the selected w
 | **Required** | A Wayland compositor with the `wlr-layer-shell` protocol | Hyprland, sway, niri, river, labwc, KDE Plasma (Wayland). **Not GNOME** (Mutter lacks it) and not X11. |
 | **Required** | JetBrainsMono Nerd Font | The category icons are Nerd Font glyphs. |
 | **Required** | `sh`, `systemctl` | Suspend, Restart, Shut Down use systemd. |
-| Optional | `python3` + `numpy` + `parec` (`pulseaudio-utils` or `pipewire-pulse`) | Audio-reactive waves. Without them the waves stay still. |
+| **Required** | A GPU path for Qt Quick (OpenGL or Vulkan) | The waves are a shader. |
+| Optional | `parec` (`pulseaudio-utils` / `pipewire-pulse`) | Audio-reactive waves. The release tarball includes a native helper; a source checkout falls back to `python3` + `numpy`, or builds the helper if `cc` exists. |
 | Optional | Steam (native or Flatpak) | Fills the Games category with your installed games. |
 | Optional | An MPRIS media player | Drives the Media card and the P / N / B keys. |
 | Optional | `hyprctl` | Windows category and window switcher. Hyprland only; hidden elsewhere. |
@@ -50,12 +75,22 @@ Edit `~/.config/xmb/custom.json` (live-reloaded). A key matching a category adds
 
 `cmd` runs through `sh -c`. See `custom.example.json`.
 
+## How it's built
+
+- `xmb/shell.qml` is the whole UI. `xmb/detect.sh` reports which tools exist; `xmb/games.sh` lists Steam games.
+- The wave background is a fragment shader (`shaders/waves.frag`, compiled to `waves.frag.qsb`, which is committed so
+  users never need Qt's shader tools).
+- `src/viz.c` is the audio-spectrum helper (it matches `xmb/viz.py` output exactly). `./build.sh` builds it and
+  recompiles the shader; `./package.sh` produces `dist/xmb-quickshell-<version>.tar.gz`.
+- The Windows list refreshes from Hyprland's event stream instead of polling.
+- Pushing a `v*` tag makes GitHub Actions build and publish the tarball (see `.github/workflows/release.yml`).
+
 ## Remove
 
 `./install.sh --uninstall` (your `custom.json` is kept).
 
 ## Status
 
-Developed and used on Arch (CachyOS) with Hyprland. Other compositors and distros are handled by
-detection logic that has only been exercised by simulating the environment, not on those desktops.
-Please report anything that misbehaves.
+Developed and used on Arch (CachyOS) with Hyprland. The Steam Deck installer has been run end to end against a
+stand-in for Distrobox, not on a real Deck; other compositors and distros are handled by detection logic that
+has only been exercised by simulating the environment. Please report anything that misbehaves.

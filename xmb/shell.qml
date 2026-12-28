@@ -13,8 +13,11 @@ ShellRoot {
     IpcHandler {
         target: "xmb"
         function toggle(): void { shell.open = !shell.open }
+        // `show` is swallowed by the qs CLI (it prints the target listing), so use reveal
         function show(): void { shell.open = true }
+        function reveal(): void { shell.open = true }
         function hide(): void { shell.open = false }
+        function isOpen(): bool { return shell.open }       // qs -c xmb ipc call xmb isOpen
         function closeSel(): void { root.closeItem() }
         function activateSel(): void { root.activate() }
         function backSel(): void { root.back() }
@@ -61,7 +64,8 @@ ShellRoot {
     readonly property real bass: bands.length > 3 ? (bands[0] + bands[1] + bands[2] + bands[3]) / 400 : 0
     Process {
         id: vizProc
-        command: ["python3", "-I", shell.xmbDir + "/viz.py"]
+        // the native helper if it was built/shipped, else the Python version
+        command: ["sh", "-c", "if [ -x \"$0/xmb-viz\" ]; then exec \"$0/xmb-viz\"; else exec python3 -I \"$0/viz.py\"; fi", shell.xmbDir]
         running: shell.open && shell.playing
         stdout: SplitParser { onRead: data => shell.bands = data.split(" ").map(Number) }
         onRunningChanged: if (!running) shell.bands = []
@@ -78,9 +82,13 @@ ShellRoot {
     // Menu entries only appear when their tool is installed; Windows needs Hyprland.
     property var tools: ({})
     readonly property bool hypr: tools.compositor === "hyprland"
+    // In the Steam Deck's distrobox container the menu has to start things on the host:
+    // xmb-menu sets XMB_HOST_EXEC and everything the menu launches goes through distrobox-host-exec.
+    readonly property var hostPrefix: Quickshell.env("XMB_HOST_EXEC") ? ["distrobox-host-exec"] : []
+    function run(cmd) { Quickshell.execDetached(hostPrefix.concat(["sh", "-c", cmd])) }
     Process {
         id: detectProc
-        command: ["sh", shell.xmbDir + "/detect.sh"]
+        command: shell.hostPrefix.concat(["sh", shell.xmbDir + "/detect.sh"])
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -125,7 +133,7 @@ ShellRoot {
     // open windows across every monitor/workspace, most recently used first
     Process {
         id: winProc
-        command: ["sh", "-c", "hyprctl monitors -j; echo @@@; hyprctl clients -j"]
+        command: shell.hostPrefix.concat(["sh", "-c", "hyprctl monitors -j; echo @@@; hyprctl clients -j"])
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -157,8 +165,14 @@ ShellRoot {
         return "hyprctl dispatch " + (tools.hypr_lua === "1" ? "'" + lua + "'" : classic)
     }
 
-    Timer { running: shell.open && shell.hypr; interval: 3000; repeat: true
+    // refresh the window list when Hyprland says something changed, not on a timer
+    Timer { id: winDebounce; interval: 120
             onTriggered: if (!winProc.running) winProc.running = true }
+    Connections {
+        target: Hyprland
+        enabled: shell.open && shell.hypr
+        function onRawEvent(ev) { winDebounce.restart() }
+    }
 
     onOpenChanged: {
         if (open) { freshOpen = true; if (hypr) winProc.running = true; gamesProc.running = true }
@@ -260,8 +274,10 @@ ShellRoot {
                 if (it.children) { enter(it); return }
                 if (it.act) { mediaAct(it.act); return }
                 shell.open = false
-                if (it.entry) it.entry.execute()
-                else Quickshell.execDetached(["sh", "-c", it.cmd])
+                if (it.entry && shell.hostPrefix.length === 0) it.entry.execute()
+                else if (it.entry) Quickshell.execDetached({ command: shell.hostPrefix.concat(it.entry.command),
+                                                             workingDirectory: it.entry.workingDirectory })
+                else shell.run(it.cmd)
             }
             property string pending: ""
             Timer { id: pendTimer; interval: 3000; onTriggered: root.pending = "" }
@@ -275,7 +291,7 @@ ShellRoot {
                 if (key === "") return
                 if (pending !== key) { pending = key; pendTimer.restart(); return }
                 pending = ""
-                Quickshell.execDetached(["sh", "-c", shell.hyprCmd("hl.dsp.window.close({ window = \"address:" + it.closeAddr + "\" })", "closewindow address:" + it.closeAddr)])
+                shell.run(shell.hyprCmd("hl.dsp.window.close({ window = \"address:" + it.closeAddr + "\" })", "closewindow address:" + it.closeAddr))
                 var s2 = sel.slice(); s2[cat] = Math.max(0, s2[cat] - 1); sel = s2
                 refreshTimer.restart()
             }
@@ -313,26 +329,15 @@ ShellRoot {
                     GradientStop { position: 1.0; color: "#fa010c1e" }
                 }
             }
-            Canvas {
+            // drifting waves, drawn on the GPU (waves.frag); t advances 0.6/s while the menu is open
+            ShaderEffect {
                 id: waves
                 anchors.fill: parent
+                property size size: Qt.size(width, height)
                 property real t: 0
-                Timer { running: shell.open; interval: 33; repeat: true
-                        onTriggered: { waves.t += 0.02; waves.requestPaint() } }
-                onPaint: {
-                    var c = getContext("2d"); c.clearRect(0, 0, width, height)
-                    var layers = [ { a: 90, f: 0.004, s: 1.0, y: 0.40, al: 0.10 },
-                                   { a: 60, f: 0.006, s: -1.4, y: 0.46, al: 0.08 },
-                                   { a: 40, f: 0.009, s: 1.9, y: 0.52, al: 0.06 } ]
-                    for (var i = 0; i < layers.length; i++) {
-                        var L = layers[i]
-                        c.beginPath(); c.moveTo(0, height)
-                        for (var x = 0; x <= width; x += 12)
-                            c.lineTo(x, height * L.y + Math.sin(x * L.f + t * L.s) * L.a * (1 + shell.bass * 0.9))
-                        c.lineTo(width, height); c.closePath()
-                        c.fillStyle = "rgba(150,230,255," + L.al + ")"; c.fill()
-                    }
-                }
+                property real bass: shell.bass
+                fragmentShader: Qt.resolvedUrl("waves.frag.qsb")
+                NumberAnimation on t { from: 0; to: 3600; duration: 6000000; loops: Animation.Infinite; running: shell.open }
             }
 
             // thin horizontal highlight line through the crossbar

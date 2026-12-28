@@ -1,0 +1,52 @@
+#!/bin/sh
+# Runs the XMB menu inside its distrobox container on SteamOS (installed by deck-install.sh).
+#   xmb-menu start     launch the menu service (idempotent)
+#   xmb-menu toggle    show/hide the menu (starts it first if needed)
+#   xmb-menu show|hide
+#   xmb-menu stop|status
+# Set XMB_CONTAINER to use a different container name. Set XMB_NO_CONTAINER=1 to run qs directly
+# (for testing, or a native Quickshell install).
+name=${XMB_CONTAINER:-xmb}
+
+# Apps/icons: the host's desktop files and icon themes are visible in the container under /run/host,
+# and Flatpak exports live in the home directory.
+data="$HOME/.local/share:$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/run/host/usr/local/share:/run/host/usr/share:/usr/local/share:/usr/share"
+
+inside() {
+    if [ -n "$XMB_NO_CONTAINER" ]; then
+        env "$@"
+    else
+        distrobox enter --no-tty -n "$name" -- env "$@"
+    fi
+}
+
+# asks this config's instance itself, so it is accurate and never confuses another Quickshell
+running() { inside qs -c xmb ipc show >/dev/null 2>&1; }
+
+start() {
+    running && return 0
+    # XMB_HOST_EXEC makes the menu launch everything on the host through distrobox-host-exec
+    if [ -n "$XMB_NO_CONTAINER" ]; then hostexec=""; else hostexec=1; fi
+    XMB_HOST_EXEC=$hostexec XDG_DATA_DIRS="$data" setsid -f sh -c '
+        if [ -n "$XMB_NO_CONTAINER" ]; then exec qs -c xmb; fi
+        exec distrobox enter --no-tty -n "$0" -- env XMB_HOST_EXEC=1 XDG_DATA_DIRS="$XDG_DATA_DIRS" qs -c xmb
+    ' "$name" >"${XDG_RUNTIME_DIR:-/tmp}/xmb-menu.log" 2>&1
+    # wait for it to accept IPC (the first start has to bring the container up)
+    i=0
+    while [ "$i" -lt 60 ]; do
+        running && return 0
+        i=$((i + 1)); sleep 0.5
+    done
+    echo "xmb-menu: the menu did not start; see ${XDG_RUNTIME_DIR:-/tmp}/xmb-menu.log" >&2
+    return 1
+}
+
+ipc() { inside qs -c xmb ipc call xmb "$1"; }
+
+case "${1:-toggle}" in
+    start)  start ;;
+    toggle|show|hide) start && ipc "$([ "$1" = show ] && echo reveal || echo "$1")" ;;
+    stop)   inside qs kill -c xmb ;;
+    status) if running; then echo running; else echo stopped; exit 1; fi ;;
+    *) echo "Usage: xmb-menu {start|toggle|show|hide|stop|status}" >&2; exit 1 ;;
+esac
