@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "name": "jellyfin",
+  "title": "Jellyfin (terminal)",
+  "version": "1.0.0",
+  "category": {
+    "name": "Media",
+    "glyph": "󰎆"
+  },
+  "requires": {
+    "commands": [
+      "jellyfin-tui"
+    ]
+  },
+  "items": [
+    {
+      "label": "Jellyfin Music",
+      "cmd": "$XMB_TERMINAL jellyfin-tui"
+    }
+  ]
+}

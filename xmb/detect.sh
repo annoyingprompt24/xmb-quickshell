@@ -20,6 +20,17 @@ out compositor "$comp"
 out filemanager "$(first thunar dolphin nautilus nemo pcmanfm-qt pcmanfm caja xdg-open)"
 out mixer       "$(first pavucontrol pwvucontrol)"
 
+# Terminal, as a command prefix that takes the program to run after it (used as $XMB_TERMINAL by plugins)
+if have kitty; then out terminal "kitty -e"
+elif have alacritty; then out terminal "alacritty -e"
+elif have foot; then out terminal "foot"
+elif have wezterm; then out terminal "wezterm start --"
+elif have konsole; then out terminal "konsole -e"
+elif have gnome-terminal; then out terminal "gnome-terminal --"
+elif have xfce4-terminal; then out terminal "xfce4-terminal -x"
+elif have xterm; then out terminal "xterm -e"
+fi
+
 # Screenshot: a full command line
 if have spectacle; then out screenshot "spectacle -r"
 elif have flameshot; then out screenshot "flameshot gui"

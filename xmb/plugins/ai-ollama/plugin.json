@@ -1,0 +1,55 @@
+{
+  "api": 1,
+  "name": "ai-ollama",
+  "title": "Ollama (local models)",
+  "version": "1.0.0",
+  "enabledByDefault": true,
+  "runs": "container",
+  "category": {
+    "name": "AI",
+    "glyph": "󰚩",
+    "position": "after:Games"
+  },
+  "requires": {
+    "commands": [
+      "curl",
+      "jq",
+      "ollama"
+    ]
+  },
+  "items": [
+    {
+      "label": "Ask Ollama…",
+      "input": {
+        "prompt": "Ask Ollama"
+      },
+      "cmd": "sh ask.sh",
+      "output": "panel"
+    },
+    {
+      "label": "New Ollama chat",
+      "cmd": "$XMB_TERMINAL sh \"$XMB_PLUGIN_DIR/chat.sh\"",
+      "runs": "host"
+    }
+  ],
+  "provider": {
+    "command": [
+      "sh",
+      "models.sh"
+    ],
+    "interval": 5,
+    "timeout": 8
+  },
+  "settings": {
+    "host": {
+      "type": "string",
+      "label": "Server address",
+      "default": "http://localhost:11434"
+    },
+    "model": {
+      "type": "string",
+      "label": "Default model",
+      "default": ""
+    }
+  }
+}

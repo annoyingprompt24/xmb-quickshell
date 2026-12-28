@@ -1,0 +1,2 @@
+#!/bin/sh
+printf 'web	Up 2 hours	docker.io/library/nginx:latest\ndb	Exited (0) 3 days ago	postgres:16\nevil;name	Up 1 minute	x\n'

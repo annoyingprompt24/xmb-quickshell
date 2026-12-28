@@ -23,6 +23,14 @@ ShellRoot {
         function backSel(): void { root.back() }
         function select(n: int): void { var s2 = root.sel.slice(); s2[root.cat] = n; root.sel = s2 }
         function goto(n: int): void { root.cat = Math.max(0, Math.min(shell.categories.length - 1, n)); shell.open = true }
+        // automation / testing helpers
+        function submit(text: string): void { root.submitInput(text) }
+        function inputActive(): bool { return shell.inputItem !== null }
+        function panelText(): string { return shell.panel.visible ? shell.panel.text : "" }
+        function focusCategory(n: int): void { root.cat = Math.max(0, Math.min(shell.categories.length - 1, n)) }   // no overlay
+        function refresh(): void { shell.kick++; if (!pluginsProc.running) pluginsProc.running = true }
+        function categoryIndex(name: string): int { return shell.categories.findIndex(c => c.name === name) }
+        function itemLabels(): string { return JSON.stringify(root.currentItems.map(i => i.label)) }
     }
 
     // ---- data -------------------------------------------------------
@@ -95,6 +103,8 @@ ShellRoot {
                 var t = {}
                 text.split("\n").forEach(l => { var i = l.indexOf("="); if (i > 0) t[l.slice(0, i)] = l.slice(i + 1) })
                 shell.tools = t
+                shell.toolsLoaded = true
+                shell.evaluatePlugins()
             }
         }
     }
@@ -115,6 +125,217 @@ ShellRoot {
     function customItems(name) {
         var x = custom[name]
         return Array.isArray(x) ? x.filter(i => i && i.label).map(i => ({ label: i.label, cmd: i.cmd || "", icon: i.icon || "", children: i.children })) : []
+    }
+
+    // ---- plugins (docs/PLUGIN_API.md) ---------------------------------
+    readonly property string cfgDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/xmb"
+    readonly property int apiVersion: 1
+    property var pluginRecords: []           // every plugin found: { name, origin, dir, manifest, status, reason, settings }
+    property string pluginSig: ""
+    property var providerState: ({})         // plugin name -> { items, badge }
+    property bool toolsLoaded: false
+    property bool rawLoaded: false
+    property string rawPlugins: ""
+    property var pendingRecs: []
+    property var availHost: []
+    property var availLocal: []
+    property int availWait: 0
+    property int kick: 0                     // bump to re-run every provider now
+    property var panel: ({ visible: false, title: "", text: "", busy: false })
+    property var inputItem: null
+
+    Process {
+        id: pluginsProc
+        command: shell.hostPrefix.concat(["env", "XMB_CORE=" + shell.xmbDir, "XMB_CONFIG_DIR=" + shell.cfgDir, "sh", shell.xmbDir + "/plugins.sh"])
+        running: true
+        stdout: StdioCollector { onStreamFinished: { shell.rawPlugins = text; shell.rawLoaded = true; shell.evaluatePlugins() } }
+    }
+    Timer { id: reloadTimer; interval: 600; onTriggered: if (!pluginsProc.running) pluginsProc.running = true }
+
+    function parseEnv(text) {
+        var m = {}
+        text.split("\n").forEach(l => { var i = l.indexOf("="); if (i > 0) m[l.slice(0, i)] = l.slice(i + 1) })
+        return m
+    }
+    function okColor(c) { return (typeof c === "string" && /^#[0-9a-fA-F]{6,8}$/.test(c)) ? c : "" }
+    function cap(s) { return String(s).slice(0, 300) }
+
+    // validate a provider/plugin manifest and decide its status; the command check follows asynchronously
+    function evaluatePlugins() {
+        if (!toolsLoaded || !rawLoaded || availWait > 0) return
+        var lists = { enabled: [], disabled: [] }, recs = [], cur = null
+        rawPlugins.split(/^@@/m).forEach(blk => {
+            if (!blk.trim()) return
+            var nl = blk.indexOf("\n")
+            var head = blk.slice(0, nl < 0 ? blk.length : nl).split("\t"), body = nl < 0 ? "" : blk.slice(nl + 1)
+            if (head[0] === "LIST") lists[head[1]] = body.split("\n").map(x => x.trim()).filter(x => x && x[0] !== "#")
+            else if (head[0] === "PLUGIN") { cur = { origin: head[1], dir: head[2], name: head[2].split("/").pop(), body: body, settingsText: "" }; recs.push(cur) }
+            else if (head[0] === "SETTINGS" && cur) cur.settingsText = body
+        })
+        var byName = {}
+        var host = {}, local = {}
+        recs.forEach(r => {
+            r.status = "pending"; r.reason = ""
+            try { r.manifest = JSON.parse(r.body) } catch (e) { r.status = "invalid"; r.reason = "manifest is not valid JSON"; r.manifest = {}; return }
+            var m = r.manifest
+            if (m.api !== apiVersion) { r.status = "invalid"; r.reason = "needs plugin API " + m.api + ", this menu supports " + apiVersion; return }
+            if (!/^[a-z0-9-]+$/.test(r.name) || (m.name && m.name !== r.name)) { r.status = "invalid"; r.reason = "name must match the folder name ([a-z0-9-])"; return }
+            if (!m.category || typeof m.category.name !== "string") { r.status = "invalid"; r.reason = "missing category.name"; return }
+            if (m.provider && (!Array.isArray(m.provider.command) || m.provider.command.length === 0)) { r.status = "invalid"; r.reason = "provider.command must be a list"; return }
+            // settings: manifest defaults overridden by the user's values
+            r.settings = {}
+            Object.keys(m.settings || {}).forEach(k => { if (/^[A-Za-z0-9_]+$/.test(k)) r.settings[k.toUpperCase()] = String((m.settings[k] || {}).default !== undefined ? m.settings[k].default : "") })
+            var saved = parseEnv(r.settingsText)
+            Object.keys(saved).forEach(k => { if (k in r.settings) r.settings[k] = saved[k] })
+            var on = lists.disabled.indexOf(r.name) < 0 && (r.origin === "user" || m.enabledByDefault === true || lists.enabled.indexOf(r.name) >= 0)
+            if (!on) { r.status = "off"; return }
+            var comp = (m.requires && m.requires.compositor) || ["any"]
+            if (comp.indexOf("any") < 0 && comp.indexOf(tools.compositor) < 0) { r.status = "unavailable"; r.reason = "needs " + comp.join("/"); return }
+            var cmds = (m.requires && m.requires.commands) || []
+            cmds.forEach(c => { if (/^[A-Za-z0-9._+-]+$/.test(c)) ((m.runs || "host") === "container" ? local : host)[c] = true })
+        })
+        // a user plugin replaces a shipped one of the same name
+        recs.forEach(r => { byName[r.name] = r })
+        pendingRecs = Object.keys(byName).sort().map(k => byName[k])
+        var hl = Object.keys(host), ll = Object.keys(local)
+        if (hostPrefix.length === 0) { ll = ll.concat(hl); hl = [] }
+        availHost = []; availLocal = []
+        availWait = (hl.length ? 1 : 0) + (ll.length ? 1 : 0)
+        if (availWait === 0) { finalizePlugins(); return }
+        var probe = ["sh", "-c", 'for c in "$@"; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done', "avail"]
+        if (hl.length) { availHostProc.command = hostPrefix.concat(probe, hl); availHostProc.running = true }
+        if (ll.length) { availLocalProc.command = probe.concat(ll); availLocalProc.running = true }
+    }
+    Process { id: availHostProc
+        stdout: StdioCollector { onStreamFinished: { shell.availHost = text.split("\n").filter(x => x); shell.availDone() } } }
+    Process { id: availLocalProc
+        stdout: StdioCollector { onStreamFinished: { shell.availLocal = text.split("\n").filter(x => x); shell.availDone() } } }
+    function availDone() { availWait = Math.max(0, availWait - 1); if (availWait === 0) finalizePlugins() }
+
+    function finalizePlugins() {
+        pendingRecs.forEach(r => {
+            if (r.status !== "pending") return
+            var m = r.manifest, cmds = (m.requires && m.requires.commands) || [], inContainer = (m.runs || "host") === "container"
+            var have = (inContainer || hostPrefix.length === 0) ? availLocal : availHost
+            var missing = cmds.filter(c => have.indexOf(c) < 0)
+            if (missing.length) { r.status = "unavailable"; r.reason = "needs " + missing.join(", ") }
+            else r.status = "on"
+        })
+        var out = pendingRecs.map(r => ({ name: r.name, origin: r.origin, dir: r.dir, manifest: r.manifest, status: r.status, reason: r.reason, settings: r.settings || {} }))
+        var sig = JSON.stringify(out)
+        if (sig !== pluginSig) {
+            out.forEach(r => { if (r.status !== "on" && r.status !== "off" && r.reason) console.warn("xmb plugin " + r.name + ": " + r.reason) })
+            pluginSig = sig; pluginRecords = out
+        }
+    }
+
+    // ---- plugin commands: always `env KEY=VAL ... cmd`, on the host unless runs says container -----
+    function pluginEnv(p, extra) {
+        var e = { XMB_API: String(apiVersion), XMB_PLUGIN_DIR: p ? p.dir : "", XMB_COMPOSITOR: tools.compositor || "",
+                  XMB_CONFIG_DIR: cfgDir, XMB_CORE: xmbDir, XMB_TERMINAL: tools.terminal || "" }
+        if (p) Object.keys(p.settings || {}).forEach(k => e["XMB_SETTING_" + k] = p.settings[k])
+        if (extra) Object.keys(extra).forEach(k => e[k] = extra[k])
+        return e
+    }
+    function wrap(argv, env, host) {
+        return (host ? hostPrefix : []).concat(["env"], Object.keys(env).map(k => k + "=" + env[k]), argv)
+    }
+    function itemHost(it) { return ((it.runs || (it.plugin && it.plugin.manifest.runs) || "host")) !== "container" }
+    function itemArgv(it) {
+        if (it.argv) return it.argv
+        return ["sh", "-c", (it.plugin ? 'cd "$XMB_PLUGIN_DIR" 2>/dev/null; ' : "") + it.cmd]
+    }
+    function providerCommand(r) {
+        var pv = r.manifest.provider, host = (pv.runs || r.manifest.runs || "host") !== "container"
+        return wrap(["sh", "-c", 'cd "$XMB_PLUGIN_DIR" && exec "$@"', "xmb-provider"].concat(pv.command.map(String)), pluginEnv(r), host)
+    }
+
+    // plugin / custom.json item -> what the renderer and activate() understand; text stays text
+    function norm(it, p, depth) {
+        if (!it || typeof it.label !== "string" || (depth || 0) > 4) return null
+        var o = { label: cap(it.label), plugin: p || null, icon: typeof it.icon === "string" ? it.icon : "" }
+        if (typeof it.sub === "string") o.sub = cap(it.sub)
+        if (it.pill && typeof it.pill.text === "string") { o.pill = cap(it.pill.text); var pc = okColor(it.pill.color); if (pc) o.pillColor = pc }
+        if (it.dot && okColor(it.dot.color)) { o.dot = it.dot.color; o.pulse = it.dot.pulse === true }
+        if (typeof it.cmd === "string") o.cmd = it.cmd
+        if (Array.isArray(it.children)) o.children = it.children.map(c => norm(c, p, (depth || 0) + 1)).filter(Boolean)
+        if (it.close && typeof it.close.cmd === "string") o.close = { cmd: it.close.cmd }
+        if (it.input && typeof it.input.prompt === "string") o.input = { prompt: cap(it.input.prompt) }
+        if (["notify", "clipboard", "panel"].indexOf(it.output) >= 0) o.output = it.output
+        if (it.runs === "host" || it.runs === "container") o.runs = it.runs
+        return o
+    }
+
+    function providerResult(r, text) {
+        try {
+            var d = JSON.parse(text)
+            var items = Array.isArray(d.items) ? d.items.slice(0, 200).map(i => norm(i, r)).filter(Boolean) : []
+            var badge = null
+            if (d.badge && Number(d.badge.count) > 0)
+                badge = { count: Number(d.badge.count), color: okColor(d.badge.color) || "#3fd6ea", pulse: d.badge.pulse === true }
+            var st = Object.assign({}, providerState); st[r.name] = { items: items, badge: badge }; providerState = st
+        } catch (e) { console.warn("xmb plugin " + r.name + ": provider output ignored (" + e + ")") }
+    }
+    Instantiator {
+        model: shell.pluginRecords.filter(r => r.status === "on" && r.manifest.provider)
+        delegate: QtObject {
+            id: pr
+            required property var modelData
+            readonly property var prov: modelData.manifest.provider
+            property Process proc: Process {
+                command: shell.providerCommand(pr.modelData)
+                workingDirectory: pr.modelData.dir
+                stdout: StdioCollector { onStreamFinished: shell.providerResult(pr.modelData, text) }
+            }
+            property Timer tick: Timer {
+                interval: Math.max(1, Number(pr.prov.interval) || 3) * 1000
+                repeat: true; running: shell.open; triggeredOnStart: true
+                onTriggered: if (!pr.proc.running) pr.proc.running = true
+            }
+            property Timer killer: Timer {                    // a provider that hangs is stopped
+                interval: Math.max(1, Number(pr.prov.timeout) || 5) * 1000
+                running: pr.proc.running
+                onTriggered: pr.proc.running = false
+            }
+            property Connections kicker: Connections {
+                target: shell
+                function onKickChanged() { if (!pr.proc.running) pr.proc.running = true }
+            }
+        }
+    }
+
+    // run an item (optionally with typed input); items with `output` capture stdout
+    function execItem(it, input) {
+        var env = pluginEnv(it.plugin, input !== undefined ? { XMB_INPUT: input } : null)
+        var cmd = wrap(itemArgv(it), env, itemHost(it))
+        if (!it.output) { Quickshell.execDetached(cmd); if (it.reload) reloadTimer.restart(); return }
+        if (outProc.running) return
+        outItem = it
+        outExited = false; outFinished = false
+        if (it.output === "panel") panel = { visible: true, title: it.label, text: "Working…", busy: true }
+        outProc.command = cmd
+        outProc.running = true
+    }
+    property var outItem: null
+    property bool outExited: false
+    property bool outFinished: false
+    property int outCode: 0
+    Process {
+        id: outProc
+        stdout: StdioCollector { id: outStd; onStreamFinished: { shell.outFinished = true; shell.maybeDeliver() } }
+        stderr: StdioCollector { id: outErr }
+        onExited: (code, status) => { shell.outCode = code; shell.outExited = true; shell.maybeDeliver() }
+    }
+    function maybeDeliver() {
+        if (!outExited || !outFinished || !outItem) return
+        var it = outItem; outItem = null
+        var out = outStd.text.length ? outStd.text : outErr.text
+        if (outCode !== 0) out = (out ? out + "\n\n" : "") + "(exit code " + outCode + ")"
+        out = out.slice(0, 262144)
+        if (it.output === "panel") panel = { visible: true, title: it.label, text: out || "(no output)", busy: false }
+        else if (it.output === "clipboard") Quickshell.execDetached(hostPrefix.concat(["sh", "-c", 'printf %s "$1" | wl-copy', "xmb", outStd.text]))
+        else Quickshell.execDetached(hostPrefix.concat(["notify-send", it.label, out.slice(0, 500)]))
+        if (it.reload) reloadTimer.restart()
     }
 
     Process {
@@ -148,7 +369,8 @@ ShellRoot {
                         var entry = DesktopEntries.heuristicLookup(c.class)
                         return { label: c.title || c.class, sub: c.class, icon: (entry && entry.icon) ? entry.icon : c.class,
                                  pill: (multi ? (mons[c.monitor] || "") + " · " : "") + ws,
-                                 pillColor: c.workspace.name.indexOf("special:") === 0 ? "#b794f0" : "#6fe6ff", closeAddr: c.address,
+                                 pillColor: c.workspace.name.indexOf("special:") === 0 ? "#b794f0" : "#6fe6ff",
+                                 close: { cmd: shell.hyprCmd("hl.dsp.window.close({ window = \"address:" + c.address + "\" })", "closewindow address:" + c.address) },
                                  cmd: shell.hyprCmd("hl.dsp.focus({ window = \"address:" + c.address + "\" })", "focuswindow address:" + c.address) }
                     })
                     shell.windowItems = out
@@ -175,8 +397,8 @@ ShellRoot {
     }
 
     onOpenChanged: {
-        if (open) { freshOpen = true; if (hypr) winProc.running = true; gamesProc.running = true }
-        else root.stack = []
+        if (open) { freshOpen = true; if (hypr) winProc.running = true; gamesProc.running = true; if (!pluginsProc.running) pluginsProc.running = true }
+        else { root.stack = []; panel = { visible: false, title: "", text: "", busy: false }; inputItem = null }
     }
 
     function sh(label, cmd, icon) { return { label: label, cmd: cmd, icon: icon || "" } }
@@ -207,6 +429,22 @@ ShellRoot {
             opt("Log Out", tools.logout),
             [sh("Restart", "systemctl reboot"), sh("Shut Down", "systemctl poweroff")]) })
 
+        // plugins: add to a matching category or create one at its position
+        pluginRecords.filter(r => r.status === "on").forEach(r => {
+            var c = r.manifest.category, st = providerState[r.name]
+            var items = (Array.isArray(r.manifest.items) ? r.manifest.items.map(i => norm(i, r)).filter(Boolean) : []).concat(st ? st.items : [])
+            var badge = st ? st.badge : null
+            var tgt = cats.find(x => x.name === c.name)
+            if (tgt) { tgt.items = tgt.items.concat(items); mergeBadge(tgt, badge) }
+            else { var nc = { name: c.name, glyph: typeof c.glyph === "string" && c.glyph ? c.glyph : "󰐕", items: items, badge: null }; mergeBadge(nc, badge); placeCategory(cats, nc, c.position) }
+        })
+        if (pluginRecords.length > 0) {
+            var sc = cats.find(x => x.name === "Settings")
+            var entry = { label: "Plugins", children: pluginManagerItems() }
+            if (sc) sc.items = sc.items.concat([entry])
+            else placeCategory(cats, { name: "Settings", glyph: "󰒓", items: [entry] }, null)
+        }
+
         // user entries: add to a matching category, or make a new one
         var known = {}
         cats.forEach(c => { known[c.name] = true; c.items = c.items.concat(customItems(c.name)) })
@@ -217,6 +455,46 @@ ShellRoot {
         return cats
     }
     property var categories: buildCategories()
+
+    function mergeBadge(cat, b) {
+        if (!b) return
+        cat.badge = cat.badge ? { count: cat.badge.count + b.count, color: cat.badge.color, pulse: cat.badge.pulse || b.pulse } : b
+    }
+    // default: just before Power; before:X / after:X relative to X; the end if X is missing
+    function placeCategory(cats, cat, position) {
+        var pi = cats.findIndex(c => c.name === "Power")
+        var at = pi < 0 ? cats.length : pi
+        var m = /^(before|after):(.+)$/.exec(position || "")
+        if (m) { var i = cats.findIndex(c => c.name === m[2]); at = i < 0 ? cats.length : (m[1] === "before" ? i : i + 1) }
+        cats.splice(at, 0, cat)
+    }
+
+    // Settings > Plugins: enable/disable each plugin and edit its settings (written by setting.sh)
+    function setArgv(r, key, val) { return ["sh", xmbDir + "/setting.sh", r.name, key, val] }
+    function settingItem(r, key, spec) {
+        var K = key.toUpperCase(), v = r.settings[K], label = (spec && spec.label) || key
+        if (spec && spec.type === "choice" && Array.isArray(spec.choices))
+            return { label: label, sub: v, children: spec.choices.map(c => {
+                var o = { label: String(c), argv: setArgv(r, K, String(c)), reload: true }
+                if (String(c) === v) o.pill = "current"
+                return o }) }
+        if (spec && spec.type === "bool")
+            return { label: label, pill: v === "true" ? "on" : "off", argv: setArgv(r, K, v === "true" ? "false" : "true"), reload: true }
+        return { label: label, sub: v || "(not set)", input: { prompt: label }, argv: setArgv(r, K, "-"), reload: true }
+    }
+    function pluginManagerItems() {
+        return pluginRecords.map(r => {
+            var m = r.manifest, kids = [], on = r.status === "on"
+            if (r.status === "on" || r.status === "off")
+                kids.push({ label: on ? "Disable" : "Enable", argv: ["sh", xmbDir + "/plugin-toggle.sh", r.name, on ? "off" : "on"], reload: true })
+            else kids.push({ label: "Not available", sub: r.reason })
+            if (on) Object.keys(m.settings || {}).forEach(k => { if (/^[A-Za-z0-9_]+$/.test(k)) kids.push(settingItem(r, k, m.settings[k])) })
+            var o = { label: cap(m.title || r.name), sub: r.origin === "shipped" ? "included" : "yours", children: kids }
+            o.pill = on ? "on" : (r.status === "off" ? "off" : "n/a")
+            o.pillColor = on ? "#7dffb0" : "#99d8f4ff"
+            return o
+        })
+    }
 
     // ---- window (follows the focused monitor) -----------------------
     PanelWindow {
@@ -242,7 +520,7 @@ ShellRoot {
 
             property int cat: 0
             property var stack: []                       // open sub-menus: { title, items, saved }
-            readonly property var currentItems: stack.length > 0 ? stack[stack.length - 1].items : shell.categories[cat].items
+            readonly property var currentItems: stack.length > 0 ? stack[stack.length - 1].items : (shell.categories[cat] ? shell.categories[cat].items : [])
             onCatChanged: stack = []
             function setSel(n) { var s2 = sel.slice(); s2[cat] = n; sel = s2 }
             function enter(it) {
@@ -273,17 +551,26 @@ ShellRoot {
                 if (!it) return
                 if (it.children) { enter(it); return }
                 if (it.act) { mediaAct(it.act); return }
-                shell.open = false
+                if (it.input) { shell.inputItem = it; return }            // ask for a line of text first
+                if (!it.entry && !it.cmd && !it.argv) return              // a label with nothing to run
+                if (it.output !== "panel") shell.open = false             // the answer panel lives inside the menu
                 if (it.entry && shell.hostPrefix.length === 0) it.entry.execute()
                 else if (it.entry) Quickshell.execDetached({ command: shell.hostPrefix.concat(it.entry.command),
                                                              workingDirectory: it.entry.workingDirectory })
-                else shell.run(it.cmd)
+                else shell.execItem(it)
+            }
+            function submitInput(text) {
+                var it = shell.inputItem
+                if (!it) return
+                shell.inputItem = null
+                if (it.output !== "panel") shell.open = false
+                shell.execItem(it, text)
             }
             property string pending: ""
             Timer { id: pendTimer; interval: 3000; onTriggered: root.pending = "" }
             Timer { id: refreshTimer; interval: 800
-                    onTriggered: if (shell.hypr) winProc.running = true }
-            function closeKey(it) { return it ? (it.closeAddr || "") : "" }
+                    onTriggered: { if (shell.hypr) winProc.running = true; shell.kick++ } }
+            function closeKey(it) { return (it && it.close) ? it.close.cmd : "" }
             // Delete: first press arms the row, second press (within 3s) closes it
             function closeItem() {
                 var it = currentItems[sel[cat]]
@@ -291,7 +578,7 @@ ShellRoot {
                 if (key === "") return
                 if (pending !== key) { pending = key; pendTimer.restart(); return }
                 pending = ""
-                shell.run(shell.hyprCmd("hl.dsp.window.close({ window = \"address:" + it.closeAddr + "\" })", "closewindow address:" + it.closeAddr))
+                shell.execItem({ cmd: it.close.cmd, plugin: it.plugin, runs: it.runs })
                 var s2 = sel.slice(); s2[cat] = Math.max(0, s2[cat] - 1); sel = s2
                 refreshTimer.restart()
             }
@@ -301,6 +588,24 @@ ShellRoot {
                 var s = sel.slice(); s[cat] = Math.max(0, Math.min(n - 1, s[cat] + d)); sel = s
             }
             Keys.onPressed: (e) => {
+                if (shell.inputItem) { e.accepted = true; return }          // the text field handles its own keys
+                if (shell.panel.visible) {
+                    var page = panelFlick.height * 0.85, maxY = Math.max(0, panelFlick.contentHeight - panelFlick.height)
+                    var dy = 0
+                    switch (e.key) {
+                    case Qt.Key_Escape: case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Backspace: case Qt.Key_Q:
+                        shell.panel = { visible: false, title: "", text: "", busy: false }; break
+                    case Qt.Key_Up: case Qt.Key_K: dy = -60; break
+                    case Qt.Key_Down: case Qt.Key_J: dy = 60; break
+                    case Qt.Key_PageUp: dy = -page; break
+                    case Qt.Key_PageDown: case Qt.Key_Space: dy = page; break
+                    case Qt.Key_Home: panelFlick.contentY = 0; break
+                    case Qt.Key_End: panelFlick.contentY = maxY; break
+                    }
+                    if (dy !== 0) panelFlick.contentY = Math.max(0, Math.min(maxY, panelFlick.contentY + dy))
+                    e.accepted = true
+                    return
+                }
                 switch (e.key) {
                 case Qt.Key_Escape: if (!back()) shell.open = false; break
                 case Qt.Key_Backspace: back(); break
@@ -383,6 +688,17 @@ ShellRoot {
                             text: col.cdata.glyph; color: col.isSel ? root.aqua : root.ink
                             font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 64
                             style: Text.Outline; styleColor: "#6600c8ff"
+                        }
+                        Rectangle {
+                            visible: col.cdata.badge !== undefined && col.cdata.badge !== null && col.cdata.badge.count > 0
+                            x: parent.width / 2 + 16; y: 2; width: 24; height: 24; radius: 12
+                            color: col.cdata.badge ? col.cdata.badge.color : "transparent"
+                            border.color: "#ffffff"; border.width: 2
+                            SequentialAnimation on opacity { running: parent.visible && col.cdata.badge && col.cdata.badge.pulse; loops: Animation.Infinite
+                                NumberAnimation { to: 0.55; duration: 700; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1.0;  duration: 700; easing.type: Easing.InOutSine } }
+                            Text { anchors.centerIn: parent; color: "#04182c"; font.bold: true; font.pixelSize: 14
+                                   font.family: "Noto Sans"; text: col.cdata.badge ? col.cdata.badge.count : "" }
                         }
                         Text {
                             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
@@ -563,6 +879,56 @@ ShellRoot {
                             c.fillRect(x, height - h, bw, h)
                         }
                     }
+                }
+            }
+
+            // one line of text for items with `input`
+            Rectangle {
+                visible: shell.inputItem !== null
+                anchors.centerIn: parent; width: Math.min(parent.width - 120, 900); height: 124; radius: 16
+                color: "#f0052a45"; border.color: "#66b8f4ff"; border.width: 1
+                Column {
+                    anchors.fill: parent; anchors.margins: 24; spacing: 14
+                    Text { text: shell.inputItem ? shell.inputItem.input.prompt : ""; color: root.aqua
+                           font.family: "Noto Sans"; font.pixelSize: 16; elide: Text.ElideRight; width: parent.width }
+                    TextInput {
+                        id: inputField
+                        width: parent.width; clip: true
+                        color: root.ink; font.family: "Noto Sans"; font.pixelSize: 24
+                        onVisibleChanged: { if (visible) { text = ""; forceActiveFocus() } else root.forceActiveFocus() }
+                        Keys.onPressed: (e) => {
+                            if (e.key === Qt.Key_Escape) { shell.inputItem = null; e.accepted = true }
+                            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.submitInput(text); e.accepted = true }
+                        }
+                    }
+                }
+            }
+            // a command's answer, as plain text (never interpreted as markup)
+            Rectangle {
+                visible: shell.panel.visible
+                anchors.centerIn: parent; width: parent.width * 0.72; height: parent.height * 0.7; radius: 18
+                color: "#f5052a45"; border.color: "#66b8f4ff"; border.width: 1
+                Text {
+                    x: 28; y: 20; width: parent.width - 56; elide: Text.ElideRight
+                    text: shell.panel.title + (shell.panel.busy ? "  …" : "")
+                    color: root.aqua; font.family: "Noto Sans"; font.pixelSize: 18
+                }
+                Flickable {
+                    id: panelFlick
+                    x: 28; y: 64; width: parent.width - 56; height: parent.height - 64 - 48
+                    contentWidth: width; contentHeight: panelBody.paintedHeight; clip: true
+                    onVisibleChanged: if (visible) contentY = 0
+                    Text {
+                        id: panelBody
+                        width: panelFlick.width; text: shell.panel.text
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap
+                        color: root.ink; font.family: "JetBrainsMono Nerd Font"; font.pixelSize: 17
+                    }
+                }
+                Text {
+                    anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 16 }
+                    text: "↑/↓  PgUp/PgDn  scroll        Esc  close"
+                    color: "#99d8f4ff"; font.family: "Noto Sans"; font.pixelSize: 13
                 }
             }
 

@@ -1,0 +1,30 @@
+{
+  "api": 1,
+  "name": "containers",
+  "title": "Containers",
+  "version": "1.0.0",
+  "category": {
+    "name": "Containers",
+    "glyph": "󰡨",
+    "position": "before:Power"
+  },
+  "provider": {
+    "command": [
+      "sh",
+      "list.sh"
+    ],
+    "interval": 5,
+    "timeout": 6
+  },
+  "settings": {
+    "runtime": {
+      "type": "choice",
+      "label": "Runtime",
+      "choices": [
+        "podman",
+        "docker"
+      ],
+      "default": "podman"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "api": 1,
+  "name": "ai-claude-code",
+  "title": "Claude Code",
+  "version": "1.0.0",
+  "enabledByDefault": true,
+  "category": {
+    "name": "AI",
+    "glyph": "󰚩",
+    "position": "after:Games"
+  },
+  "requires": {
+    "commands": [
+      "claude",
+      "python3"
+    ]
+  },
+  "items": [
+    {
+      "label": "New agent…",
+      "input": {
+        "prompt": "New agent task"
+      },
+      "cmd": "sh new.sh"
+    },
+    {
+      "label": "Claude (interactive)",
+      "cmd": "$XMB_TERMINAL claude"
+    },
+    {
+      "label": "Agent dashboard",
+      "cmd": "$XMB_TERMINAL claude agents"
+    }
+  ],
+  "provider": {
+    "command": [
+      "python3",
+      "-I",
+      "provider.py"
+    ],
+    "interval": 3,
+    "timeout": 10
+  },
+  "settings": {
+    "workdir": {
+      "type": "string",
+      "label": "Folder new agents start in",
+      "default": ""
+    }
+  }
+}

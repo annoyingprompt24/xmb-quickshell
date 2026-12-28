@@ -1,0 +1,52 @@
+{
+  "api": 1,
+  "name": "ai-openai",
+  "title": "OpenAI API (your key)",
+  "version": "1.0.0",
+  "enabledByDefault": false,
+  "runs": "container",
+  "category": {
+    "name": "AI",
+    "glyph": "󰚩",
+    "position": "after:Games"
+  },
+  "requires": {
+    "commands": [
+      "curl",
+      "jq",
+      "secret-tool"
+    ]
+  },
+  "items": [
+    {
+      "label": "Ask OpenAI…",
+      "input": {
+        "prompt": "Ask OpenAI"
+      },
+      "cmd": "sh ask.sh",
+      "output": "panel"
+    },
+    {
+      "label": "Set API key…",
+      "cmd": "$XMB_TERMINAL sh \"$XMB_PLUGIN_DIR/set-key.sh\"",
+      "runs": "host"
+    }
+  ],
+  "settings": {
+    "model": {
+      "type": "string",
+      "label": "Model name",
+      "default": ""
+    },
+    "base_url": {
+      "type": "string",
+      "label": "API address",
+      "default": "https://api.openai.com/v1"
+    },
+    "keyname": {
+      "type": "string",
+      "label": "Keyring entry name",
+      "default": "openai"
+    }
+  }
+}

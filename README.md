@@ -75,6 +75,22 @@ Edit `~/.config/xmb/custom.json` (live-reloaded). A key matching a category adds
 
 `cmd` runs through `sh -c`. See `custom.example.json`.
 
+## Plugins and AI connectors
+
+Everything beyond the built-in categories is a plugin: a folder with a `plugin.json` and scripts, in
+`~/.config/xmb/plugins/`. Manage them in the menu under **Settings > Plugins** (enable, disable, change settings).
+Shipped plugins: connectors for **Claude Code**, **Ollama** (local models), **Codex CLI** and the **OpenAI API**
+(your own key, kept in the system keyring), plus small examples (Jellyfin, Aeri, containers). The AI connectors turn
+themselves on when their CLI is installed; the OpenAI one is off until you enable it and tells you before it first
+contacts a server.
+
+"Ask…" items open a text box and show the answer in a panel inside the menu. Nothing from your screen, clipboard
+or files is ever attached, and the menu never passes flags that skip an agent's approval prompts.
+The Ollama and OpenAI connectors need `curl` and `jq` (the Deck installer adds them to the container).
+
+Writing a plugin: see [docs/PLUGIN_API.md](docs/PLUGIN_API.md), copy one from `xmb/plugins/`, and check it with
+`python3 xmb/plugin-check.py <folder>`. `tests/run.sh` runs the test suite (mock servers and fake CLIs, no network).
+
 ## How it's built
 
 - `xmb/shell.qml` is the whole UI. `xmb/detect.sh` reports which tools exist; `xmb/games.sh` lists Steam games.

@@ -1,0 +1,7 @@
+#!/bin/sh
+cat <<'J'
+[{"id":"abc-123","name":"refactor-auth","kind":"background","status":"busy","cwd":"/home/x/proj"},
+ {"id":"def_456","name":"docs","kind":"background","status":"waiting for permission","cwd":"/tmp"},
+ {"id":"x;rm -rf","name":"evil","kind":"background","status":"idle"},
+ {"id":"me","name":"interactive","kind":"interactive","status":"busy"}]
+J

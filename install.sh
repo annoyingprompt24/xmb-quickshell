@@ -100,8 +100,8 @@ if [ -e "$dest" ]; then
     echo "Existing config moved to $bak"
 fi
 mkdir -p "$dest" "$cfg/xmb"
-cp "$here"/xmb/* "$dest"/
-chmod +x "$dest/detect.sh" "$dest/games.sh" "$dest/viz.py"
+cp -r "$here"/xmb/* "$dest"/
+find "$dest" \( -name "*.sh" -o -name "*.py" \) -exec chmod +x {} +
 [ -f "$dest/xmb-viz" ] && chmod +x "$dest/xmb-viz"
 # no prebuilt helper shipped: build the native visualizer if there's a compiler, else the Python one is used
 if [ ! -f "$dest/xmb-viz" ] && [ -f "$here/src/viz.c" ] && have cc; then

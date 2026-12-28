@@ -1,0 +1,38 @@
+{
+  "api": 1,
+  "name": "ai-codex",
+  "title": "Codex CLI",
+  "version": "1.0.0",
+  "enabledByDefault": true,
+  "category": {
+    "name": "AI",
+    "glyph": "󰚩",
+    "position": "after:Games"
+  },
+  "requires": {
+    "commands": [
+      "codex"
+    ]
+  },
+  "items": [
+    {
+      "label": "Ask Codex…",
+      "input": {
+        "prompt": "Ask Codex"
+      },
+      "cmd": "sh ask.sh",
+      "output": "panel"
+    },
+    {
+      "label": "New Codex session",
+      "cmd": "$XMB_TERMINAL codex"
+    }
+  ],
+  "settings": {
+    "workdir": {
+      "type": "string",
+      "label": "Folder Codex works in",
+      "default": ""
+    }
+  }
+}

@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 ver=$(cat VERSION)
 out=dist/xmb-quickshell
 rm -rf dist && mkdir -p "$out"
-cp -r xmb deck shaders src install.sh deck-install.sh custom.example.json README.md VERSION "$out"/
+cp -r xmb deck shaders src docs tests install.sh deck-install.sh custom.example.json README.md VERSION "$out"/
 rm -rf "$out"/xmb/__pycache__
 tar -C dist -czf "dist/xmb-quickshell-$ver.tar.gz" xmb-quickshell
 cp "dist/xmb-quickshell-$ver.tar.gz" dist/xmb-quickshell.tar.gz   # stable name for .../releases/latest/download/

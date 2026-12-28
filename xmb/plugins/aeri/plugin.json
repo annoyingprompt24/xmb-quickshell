@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "name": "aeri",
+  "title": "Aeri (YouTube Music)",
+  "version": "1.0.0",
+  "category": {
+    "name": "Media",
+    "glyph": "󰎆"
+  },
+  "requires": {
+    "commands": [
+      "ytm-rs"
+    ]
+  },
+  "items": [
+    {
+      "label": "Aeri (YouTube Music)",
+      "cmd": "ytm-rs"
+    }
+  ]
+}

@@ -61,7 +61,7 @@ fi
 
 say "Installing Quickshell, the font and audio/graphics libraries inside it (a few minutes)"
 distrobox enter --no-tty -n "$name" -- sudo pacman -Syu --noconfirm --needed \
-    quickshell ttf-jetbrains-mono-nerd libpulse vulkan-radeon
+    quickshell ttf-jetbrains-mono-nerd libpulse vulkan-radeon curl jq libsecret
 
 say "Installing the menu"
 "$here/install.sh" --files-only
