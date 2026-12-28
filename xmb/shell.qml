@@ -694,7 +694,7 @@ ShellRoot {
                             x: parent.width / 2 + 16; y: 2; width: 24; height: 24; radius: 12
                             color: col.cdata.badge ? col.cdata.badge.color : "transparent"
                             border.color: "#ffffff"; border.width: 2
-                            SequentialAnimation on opacity { running: parent.visible && col.cdata.badge && col.cdata.badge.pulse; loops: Animation.Infinite
+                            SequentialAnimation on opacity { running: !!(parent.visible && col.cdata.badge && col.cdata.badge.pulse); loops: Animation.Infinite
                                 NumberAnimation { to: 0.55; duration: 700; easing.type: Easing.InOutSine }
                                 NumberAnimation { to: 1.0;  duration: 700; easing.type: Easing.InOutSine } }
                             Text { anchors.centerIn: parent; color: "#04182c"; font.bold: true; font.pixelSize: 14

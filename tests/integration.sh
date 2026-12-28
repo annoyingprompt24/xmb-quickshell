@@ -70,4 +70,6 @@ ipc select 0 >/dev/null; ipc activateSel >/dev/null; sleep 2.5
 grep -qx ai-openai "$T/xmb/plugins.enabled" 2>/dev/null && ok "Enable writes plugins.enabled" || bad "Enable writes plugins.enabled"
 ipc refresh >/dev/null; sleep 2.5; ipc focusCategory "$AI" >/dev/null
 has "$(ipc itemLabels)" 'Ask OpenAI' && ok "the plugin appears once enabled" || bad "plugin appears once enabled"
+echo "log hygiene"
+n=$(sed 's/\x1b\[[0-9;]*m//g' "$T/qs.log" | grep -cE "Unable to assign|TypeError|ReferenceError"); [ "$n" = 0 ] && ok "no QML binding or type errors in the log" || bad "QML errors in the log ($n)"
 summary
