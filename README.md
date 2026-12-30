@@ -110,3 +110,7 @@ Writing a plugin: see [docs/PLUGIN_API.md](docs/PLUGIN_API.md), copy one from `x
 Developed and used on Arch (CachyOS) with Hyprland. The Steam Deck installer has been run end to end against a
 stand-in for Distrobox, not on a real Deck; other compositors and distros are handled by detection logic that
 has only been exercised by simulating the environment. Please report anything that misbehaves.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 ver=$(cat VERSION)
 out=dist/xmb-quickshell
 rm -rf dist && mkdir -p "$out"
-cp -r xmb deck shaders src docs tests install.sh deck-install.sh custom.example.json README.md VERSION "$out"/
+cp -r xmb deck shaders src docs tests LICENSE install.sh deck-install.sh custom.example.json README.md VERSION "$out"/
 rm -rf "$out"/xmb/__pycache__
 tar -C dist -czf "dist/xmb-quickshell-$ver.tar.gz" xmb-quickshell
 (cd dist && sha256sum "xmb-quickshell-$ver.tar.gz" > SHA256SUMS)   # the updater verifies against this
